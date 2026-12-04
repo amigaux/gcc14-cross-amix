@@ -277,7 +277,11 @@ built that way carries 491 of them in `libgcc.a` (`__floatundidf`, `__muldc3`,
 SIGSYS on a 68030 + 68882. So the default is now `--with-cpu=m68020-60`
 (the `m` is required; `config.gcc` knows the name only with it): the 68020
 instruction set and the 68881 FPU, tuned for 68020 through 68060. That avoids
-both, and `-m68060` remains an option for code that will only run on one.
+both, and `-m68060` remains an option for code that will only run on a 68040
+or a 68060: compiled at `-O2` from the probes, the compat layer and
+`tests/wrong-code`, its output used no instruction that `-m68040`'s did not,
+while `-m68040` makes a 64-bit product of two 32-bit values with the
+`mulu.l` into a register pair that the 68060 removed.
 `tools/check-68060-safe.py --68881` checks a binary or archive for both, and
 `build-cross.sh` runs it on the installed runtime every time.
 
