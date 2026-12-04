@@ -126,10 +126,11 @@ produces a **working binary that behaves wrongly** rather than a build error:
   address 0 on first use. `tools/fix-x-libraries.sh` writes repaired copies and
   leaves the originals alone.
 
-## Nothing licensed, nothing private
+## Nothing from AMIX, nothing private
 
-- The **AMIX sysroot** — headers, libraries, `crt*.o`, `libc.so` — is licensed
-  material from a real installation. It lives outside the repository, named by
+- The **AMIX sysroot** — headers, libraries, `crt*.o`, `libc.so` — is
+  Commodore's, taken from a checkout of amigaux/amix-system or a mounted AMIX
+  disk (README.md, "Building"). It lives outside the repository, named by
   `AMIX_SYSROOT` in `config.sh`, and must never be committed.
 - `config.sh` and `local/secrets.env` are machine-local and gitignored;
   `*.example` files are the committed templates.
