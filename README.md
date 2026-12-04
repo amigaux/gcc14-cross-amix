@@ -9,6 +9,16 @@ This builds a **GCC 14 cross compiler that targets AMIX**, with working C++
 including exceptions and RTTI, and supplies the pieces of a C library that
 SVR4.0 predates.
 
+This repository is the amigaux fork of Antti Sokero's
+[asokero/gcc14-cross-amix](https://github.com/asokero/gcc14-cross-amix),
+where the toolchain was written. What the fork adds for someone building
+with it: checks that stop the build before the long part when the sysroot
+has no `stdint.h` or the build tree's filesystem is too small; shared
+libraries, with `libamixrt.so.1` for what `libc.so.1` does not export and
+the shared C++ runtime `libstdc++.so.6`; and the GCC and binutils patches
+and code-generation fixes that the Amiga UNIX 1.1.x packages were built
+with.
+
 Verified on real hardware — an Amiga 3000 with a Mercury 68060, running AMIX
 2.1c on a community-ported 68040/68060 kernel (stock AMIX runs on the 68030;
 that kernel is a separate project). The compiler's output also runs on
@@ -135,12 +145,22 @@ for use as a build gate. The details are in
 ## What you need
 
 - A Linux host with `gcc`, `g++`, `make`, `python3`, `curl` or `wget`, `bzip2`,
-  `xz`, `m4`, `patch` and `file`, about 5 GB of scratch space, and network
-  access to ftp.gnu.org and gcc.gnu.org. The build fetches GCC, binutils and
-  GCC's own prerequisites (gmp, mpfr, mpc) itself.
-- An **AMIX sysroot**, copied out of a licensed AMIX installation. None of it
-  is in this repository and none of it may be committed here. What it must
-  contain, mirroring the layout on the machine itself:
+  `xz`, `m4`, `patch`, `file` and `git`, and network access to ftp.gnu.org,
+  gcc.gnu.org and github.com. The build fetches GCC, binutils and GCC's own
+  prerequisites (gmp, mpfr, mpc) itself.
+- **6 GB free for the build tree.** `build-cross.sh` works in
+  `/tmp/m68k-amix-build` unless `TC_WORK` in `config.sh` names another
+  directory. Many distributions mount `/tmp` as a tmpfs, which is held in
+  RAM and swap and is often smaller than that; on such a host set `TC_WORK`
+  to a directory on a disk. The tree's measured peak was 3.7 GB, at the end
+  of a build with 32 jobs and GCC 15.2 as the host compiler; it grows with
+  the host compiler's debug information more than with the job count, so
+  the script asks for 6 GB and stops before it fetches anything if there is
+  less. The installed toolchain (`TC_PREFIX`) takes another 1.2 GB. The
+  build tree can be deleted afterwards.
+- An **AMIX sysroot**: the system headers, libraries and startup objects that
+  programs are compiled and linked against, in the layout of the machine
+  itself:
 
   | | |
   |---|---|
@@ -148,31 +168,87 @@ for use as a build gate. The details are in
   | `usr/lib` | `libc.so.1` and the other shared libraries |
   | `usr/ccs/lib` | `crt1.o`, `crti.o`, `crtn.o` and `libc.so` |
 
-  Mount or copy an AMIX filesystem and take those three trees across. X11 is
-  not needed for C or C++ on its own; `tools/sync-sysroot.sh` adds it when you
-  come to link X clients. Other AMIX cross-toolchain projects use this same
-  layout, so a sysroot assembled for one of those works here with one
-  addition: AMIX has no `stdint.h`, and GCC's own one includes the C
-  library's, so copy `compat/include/stdint.h` to `usr/include/stdint.h`
-  (`tools/sync-sysroot.sh` does this too).
+  The Commodore system files are published in
+  [amigaux/amix-system](https://github.com/amigaux/amix-system), whose `usr/`
+  is an installed AMIX 2.1c at patch level 2a; its README gives the terms
+  they are published under. The steps below take the sysroot from a checkout
+  of it. A mounted AMIX disk works the same way: use its mount point where
+  the steps say `../amix-system`. Either way the sysroot lives outside this
+  repository, and nothing from AMIX is committed here.
 
-```sh
-cp config.sh.example config.sh        # paths, CPU, this host's address
-$EDITOR config.sh
-toolchain/build-cross.sh              # once, about 25 minutes
-```
+## Building
 
-`build-cross.sh` refuses to start if `$AMIX_SYSROOT/usr/include` or its
-`stdint.h` is not there, so the sysroot has to exist first. It builds binutils
-and GCC, installs the specs and the repaired headers, builds the compat layer,
-and then libgcc and libstdc++.
+All commands run from the top of this repository.
 
-Two more steps, only if you are going to link X clients:
+1. Configure, and assemble the base sysroot in `$AMIX_SYSROOT`:
 
-```sh
-tools/sync-sysroot.sh /mnt/amix       # X11 headers and libraries into the sysroot
-tools/fix-x-libraries.sh              # repair sh_link; writes copies, keeps originals
-```
+   ```sh
+   cp config.sh.example config.sh         # paths, CPU, this host's address
+   $EDITOR config.sh                      # AMIX_SYSROOT, TC_PREFIX, TC_WORK
+   . ./config.sh
+   git clone --depth 1 https://github.com/amigaux/amix-system.git ../amix-system
+   mkdir -p "$AMIX_SYSROOT/usr"
+   cp -R ../amix-system/usr/include ../amix-system/usr/lib ../amix-system/usr/ccs "$AMIX_SYSROOT/usr/"
+   chmod -R u+w "$AMIX_SYSROOT/usr"
+   ```
+
+   Other AMIX cross-toolchain projects use this same layout, so a sysroot
+   assembled for one of those works here once it has step 2.
+
+   **Which CPU to set, on a 68040 or anything else.** `AMIX_CPU` in
+   `config.sh` is the CPU flag `tools/amix-cc.sh` passes, so it decides the
+   code of the probes and of whatever else you build through that wrapper;
+   `m68k-elf-gcc` called directly uses the compiler's default, `-m68020-60`,
+   unless it is given a flag. The runtime libraries (`libgcc`, `libstdc++`,
+   the compat layer, `libamixrt.so.1`) are built for the whole 68020–68060
+   range with the 68881 FPU instruction set whatever `AMIX_CPU` says. For a
+   program's own code:
+
+   | Flag | Runs on |
+   |---|---|
+   | `-m68020-60` (the default) | every AMIX machine: a 68030 with a 68881/68882, a 68040, a 68060 |
+   | `-m68060` (the same as `-mcpu=68060`) | a 68040 or a 68060; it uses FPU forms a 68881/68882 lacks, so on a 68030 the first one kills the program with SIGSYS |
+   | `-m68040` | a 68040; it also uses those FPU forms, and the 32x32→64 multiply (`mulu.l` into a register pair) the 68060 removed, which traps there unless the kernel emulates it |
+
+   So keep `-m68020-60` for binaries meant for every machine, a 68040 or its
+   emulation included; `-m68060` is for code that will only run on a 68040
+   or a 68060. `tools/check-68060-safe.py --68881` says whether a binary is
+   safe everywhere. On a 68040, run what this compiler builds only on a
+   040/060 port kernel from 68040-260728-26 on: the default
+   `-mno-strict-align` makes misaligned accesses that older kernels cannot
+   handle across a page boundary (`docs/TOOLCHAIN.md`).
+
+2. Add `stdint.h`. AMIX has none, and GCC's own one includes the C
+   library's, so without it libstdc++ does not build:
+
+   ```sh
+   cp compat/include/stdint.h "$AMIX_SYSROOT/usr/include/stdint.h"
+   ```
+
+3. Build the toolchain, once, about 25 minutes:
+
+   ```sh
+   toolchain/build-cross.sh
+   ```
+
+   It refuses to start if `$AMIX_SYSROOT/usr/include` or its `stdint.h` is
+   not there, or if the build tree's filesystem has too little room. It
+   builds binutils and GCC, installs the specs and the repaired headers,
+   builds the compat layer, and then libgcc and libstdc++.
+
+4. Only if you are going to link X clients: X11 headers and libraries into
+   the sysroot, then the repaired copies of the vendor's X archives.
+
+   ```sh
+   tools/sync-sysroot.sh ../amix-system   # also installs stdint.h
+   tools/fix-x-libraries.sh               # repair sh_link; writes copies, keeps originals
+   ```
+
+   `sync-sysroot.sh` may also run before step 3; it does step 2's copy too.
+   If `$AMIX_SYSROOT` is already a whole copy of an AMIX root, X included,
+   give it the sysroot itself (`tools/sync-sysroot.sh "$AMIX_SYSROOT"`): it
+   then copies nothing and only adds `stdint.h` and the relative
+   `usr/include/X11` link in place.
 
 Then:
 

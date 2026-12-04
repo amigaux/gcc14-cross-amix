@@ -6,8 +6,9 @@
 # A wrong path stops the script with a message naming the variable, rather than
 # failing somewhere deep inside a linker.
 
-# The AMIX sysroot: headers, libraries and startup objects copied out of a
-# licensed AMIX installation.  Nothing from it may be committed here.
+# The AMIX sysroot: headers, libraries and startup objects, taken from a
+# checkout of amigaux/amix-system or a mounted AMIX disk (README.md,
+# "Building").  Nothing from it may be committed here.
 # usr/include, usr/lib and usr/ccs/lib, in the layout the machine itself uses.
 AMIX_SYSROOT="$HOME/opt/amix-cross/m68k-cbm-sysv4/sysroot"
 
@@ -22,7 +23,9 @@ TC_PREFIX="$HOME/opt/m68k-amix"
 TC_TARGET="m68k-elf"
 
 # Where the toolchain is built.  Defaults to /tmp/m68k-amix-build, which needs
-# about 5 GB free -- set this if /tmp is a small tmpfs.  Safe to delete after.
+# 6 GB free; build-cross.sh stops before it starts if there is less.  Many
+# distributions mount /tmp as a RAM-backed tmpfs, often smaller than that: set
+# this to a directory on a disk.  Safe to delete after.
 # TC_WORK="$HOME/build/m68k-amix"
 
 # Fallback code generator, used only if TC_PREFIX is not built yet, and only for
@@ -32,9 +35,9 @@ MODERN_GCC="m68k-linux-gnu-gcc-14"
 
 # CPU the probes are built for.  -m68020-60 runs on every AMIX machine, 68030 +
 # 68881/68882 included, and is tuned for the 68060.  -mcpu=68060 is for code
-# that will only run on a 68060: it uses FPU forms only the 68040/060 have, and
-# dies on a 68030.  The runtime libraries do not follow this setting; they are
-# built for the whole range.
+# that will only run on a 68040 or 68060: it uses FPU forms only the 68040/060
+# have, and dies on a 68030.  The runtime libraries do not follow this setting;
+# they are built for the whole range.  Used by tools/amix-cc.sh.
 AMIX_CPU="-m68020-60"
 
 # This host's address as seen from the AMIX machine, for TFTP transfers.

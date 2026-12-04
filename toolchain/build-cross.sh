@@ -46,8 +46,14 @@ REPO="$(pwd)"
 
 TARGET=m68k-elf
 TC_PREFIX="${TC_PREFIX:-$HOME/opt/m68k-amix}"
-# The build tree is large and disposable; keep it off the home filesystem.
+# The build tree is large and disposable.  /tmp is often a RAM-backed tmpfs
+# smaller than the build needs; TC_WORK in config.sh moves it.
 WORK="${TC_WORK:-/tmp/m68k-amix-build}"
+# Free space the build tree needs, in MB (MiB).  Its measured peak was
+# 3,774 MB, at the end of the build, at -j32 with GCC 15.2 as the host
+# compiler; the size follows the host compiler's debug information more than
+# the job count, so this asks for 6 GB.  See README.md, "What you need".
+WORK_NEED_MB=6144
 JOBS=$(nproc)
 # Neither build needs its manuals, and texinfo is not installed here: without
 # this, binutils dies in doc/bfd.info with "makeinfo: not found".
@@ -66,6 +72,26 @@ fetch() {  # $1 = url, $2 = filename
 	curl -fL --retry 3 -o "$WORK/src/$2.part" "$1"
 	mv "${WORK:?}/src/$2.part" "${WORK:?}/src/$2"
 }
+
+# Stops before a build when $WORK's filesystem has too little room, rather
+# than with "No space left on device" in the middle of the GCC link.  The
+# trees a rebuild deletes first count as free.  Checked once per run.
+SPACE_CHECKED=
+check_space() {
+	[ -z "$SPACE_CHECKED" ] || return 0
+	SPACE_CHECKED=1
+	local free old
+	free=$(df -Pk "$WORK" | awk 'NR == 2 { print int($4 / 1024) }')
+	old=$(du -sk "$WORK/gcc-$GCC_VER" "$WORK/build-gcc" "$WORK/binutils-$BINUTILS_VER" "$WORK/build-binutils" 2>/dev/null |
+		awk '{ s += $1 } END { print int(s / 1024) }')
+	[ $((free + old)) -ge "$WORK_NEED_MB" ] || {
+		echo "build-cross.sh: $WORK has $((free + old)) MB free, the build needs $WORK_NEED_MB MB -- set TC_WORK in config.sh to a directory with more room" >&2
+		exit 1
+	}
+}
+# A first build checks before anything is fetched; a rebuild of an existing
+# prefix checks where GCC is rebuilt, below.
+[ -f "$TC_PREFIX/$TARGET/lib/libstdc++.a" ] || check_space
 
 # ---------------------------------------------------------------- binutils ---
 # toolchain/patches/binutils-*.patch are applied to the release, in name order.
@@ -151,6 +177,7 @@ SPECS_SUM=$(sha256sum "$REPO/toolchain/install-specs.sh" | cut -d' ' -f1)
 GCC_STAMP="$TC_PREFIX/.gcc-inputs.sha256"
 GCC_SUM=$(cat "$REPO/toolchain/amix-abi.h" "$REPO"/toolchain/patches/gcc-*.patch | sha256sum | cut -d' ' -f1)
 if [ ! -f "$TC_PREFIX/$TARGET/lib/libstdc++.a" ] || [ "$(cat "$GCC_STAMP" 2>/dev/null)" != "$GCC_SUM" ]; then
+	check_space
 	fetch "https://ftp.gnu.org/gnu/gcc/gcc-$GCC_VER/gcc-$GCC_VER.tar.xz" "gcc-$GCC_VER.tar.xz"
 	# Always a fresh tree: patches are applied to the release, never to a tree
 	# an earlier run already changed.
