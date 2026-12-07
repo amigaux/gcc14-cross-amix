@@ -1,5 +1,16 @@
 # gcc14-cross-amix — a modern C and C++ cross compiler for Amiga UNIX
 
+**Just want to build software for Amiga UNIX?** You don't need to build this
+toolchain. Clone [amigaux/amix](https://github.com/amigaux/amix): `make tools`
+pulls a ready build container holding this GCC 14 (and the kernel-space GCC)
+with the AMIX sysroot, and `make recipes/<name>` builds one package in it
+([how](https://github.com/amigaux/amix/tree/master/userland/packages#building-one-package-the-easy-way));
+`toolchain/extract-g14.sh` copies the compiler out to the host
+([GCC 14 on the host](https://github.com/amigaux/amix/tree/master/toolchain#gcc-14-on-the-host)).
+
+Build this repository yourself when you want to work on the compiler, or need
+it without docker.
+
 AMIX, Commodore's System V Release 4 for the Amiga, shipped in 1991. The best
 compiler generally available for it is GCC 2.7.2.3, which has no C++ front end
 installed, cannot be told about a 68060, and rejects C99. That rules out
