@@ -172,6 +172,10 @@ SPECS_SUM=$(sha256sum "$REPO/toolchain/install-specs.sh" | cut -d' ' -f1)
 # a byte fell to bfclr at offset 7 - n, which for n >= 8 clears a bit in the
 # byte before *p; the memory bit-field patterns now take only a constant,
 # non-negative offset.  Ours, not upstream's.
+# gcc-0003-fold-mem-offsets-mem2mem.patch: see the specs stamp above.
+# gcc-0004-narrow-compare-autoinc-mem.patch: combine narrowed an unsigned
+# compare of a memory word to its high part and kept a post-increment
+# address, so `lo[i] < 0x00200000` stepped two bytes per element.  Ours.
 # See docs/TOOLCHAIN.md, "GCC carries two patches", and
 # tools/check-bset-mem.py, which finds both forms in code built without them.
 GCC_STAMP="$TC_PREFIX/.gcc-inputs.sha256"

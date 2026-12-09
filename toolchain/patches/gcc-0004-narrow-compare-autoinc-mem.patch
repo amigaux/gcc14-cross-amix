@@ -1,0 +1,43 @@
+combine: do not narrow a memory comparison whose address is mode-dependent.
+
+Author: gcc14-cross-amix contributors
+Origin: local, not from GCC; written for this toolchain on 2026-12-09
+Upstream: not reported yet.  No GCC bug covers it (checked 2026-12-08);
+  PR 66087, the same class of fault in reload, is the nearest.  GCC
+  16.2.0 has the same block without the check; the m68k-linux-gnu
+  GCC 15 shows the same wrong code.
+Licence: GPL-3.0-or-later, as the GCC sources it changes.
+Base: GCC 14.2.0; gcc-0001 to gcc-0003 do not touch this file.
+
+The fault: simplify_compare_const, in the block "Narrow non-symmetric
+comparison of memory and constant", turns an unsigned compare of a
+memory word with a constant whose low bits are all ones or all zeros
+into a compare of its high part alone, through adjust_address_nv.  It
+checks MEM_P and !MEM_VOLATILE_P but not mode_dependent_address_p, which
+every other memory narrowing in combine checks.  auto_inc_dec runs
+before combine, so the address can already be a post-increment, and the
+narrowed access then steps by the narrow size:
+
+  unsigned long lo[17];
+  for (i = 0; i < n; i++)
+	if (lo[i] < 0x00200000) ...
+
+GCC 14.2.0 -O2 -m68020-60 gave cmp.w #31,(%a0)+: the loop advances two
+bytes per entry and reads the low half of lo[0] as lo[1].  A 16-bit or
+64-bit element is hit the same way (cmp.b, tst.l).  Code built with
+-fno-auto-inc-dec never was.  The added condition only refuses a
+narrowing; the full-width compare is kept.
+
+diff -u a/gcc/combine.cc b/gcc/combine.cc
+--- a/gcc/combine.cc
++++ b/gcc/combine.cc
+@@ -12024,6 +12024,9 @@
+       && HWI_COMPUTABLE_MODE_P (int_mode)
+       && MEM_P (op0)
+       && !MEM_VOLATILE_P (op0)
++      /* A narrower access through an address whose meaning depends on the
++	 access mode, such as a post-increment, steps by the narrower size.  */
++      && !mode_dependent_address_p (XEXP (op0, 0), MEM_ADDR_SPACE (op0))
+       /* The optimization makes only sense for constants which are big enough
+ 	 so that we have a chance to chop off something at all.  */
+       && ((unsigned HOST_WIDE_INT) const_op & GET_MODE_MASK (int_mode)) > 0xff

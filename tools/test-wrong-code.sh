@@ -13,7 +13,11 @@
 #  fmo      two stores indexed by the same count - 1, the first one a
 #           memory-to-memory move, which fold-mem-offsets got wrong
 #           (toolchain/patches/gcc-0003 and -fno-fold-mem-offsets in the
-#           specs).
+#           specs);
+#  autoinc  unsigned compares of array elements with a constant in loops
+#           whose element address is a post-increment, which combine
+#           narrowed to the high part while keeping the post-increment
+#           (toolchain/patches/gcc-0004).
 #
 # Steps, each reported as ok or FAIL:
 #  1. the driver passes -fno-fold-mem-offsets to cc1 and cc1plus at -O1,
@@ -21,10 +25,13 @@
 #  2. fmo.c at -O2 is the same code with and without -fno-fold-mem-offsets,
 #     and with -ffold-mem-offsets the pass deletes no add in store_last
 #     (its RTL dump says "Instruction folded" for the miscompile);
-#  3. tools/check-bset-mem.py finds nothing in byteclr.o at -O2 or in the
+#  3. autoinc.c at -O1, -O2, -O3 and -Os has no compare narrower than its
+#     element through (%aN)+: no byte or word compare in an e32_ function,
+#     no byte compare in an e16_ one;
+#  4. tools/check-bset-mem.py finds nothing in byteclr.o at -O2 or in the
 #     runtime libraries (libgcc.a, libstdc++.a, libsupc++.a, libamixc99.a,
 #     libamixrt.so.1, and cxxrt/libstdc++.so.6 where it exists);
-#  4. the cases are built at -O1, -O2, -O3, -Os and -O2 -ffold-mem-offsets,
+#  5. the cases are built at -O1, -O2, -O3, -Os and -O2 -ffold-mem-offsets,
 #     linked with a crt0 for Linux system calls, and run on a 68030, a 68040
 #     and a 68060 in qemu-m68k, which checks every stored value.  Nothing
 #     here runs on AMIX: the cases call no library.
@@ -90,7 +97,26 @@ else
 	grep -E 'move\.l [0-9]+\(%a[0-7]\),\(%a[0-7],%d[0-7]\.l\)' "$OUT/fmo-fmo.s" | sed 's/^/        /'
 fi
 
-echo "== 3. no PR 126121 pattern (check-bset-mem.py)"
+echo "== 3. autoinc.c keeps each compare at its element's width"
+for o in -O1 -O2 -O3 -Os; do
+	"$CC" $CFLAGS $o -S -o "$OUT/autoinc$o.s" "$T/autoinc.c"
+	# Function name, then each compare or test through a post-increment
+	# that is narrower than the function's element.
+	bad=$(awk '
+		/^[A-Za-z_][A-Za-z0-9_]*:$/ { fn = substr($0, 1, length($0) - 1); next }
+		/^\t(cmp|tst)\.[bw]\t?/ && /\(%a[0-7]\)\+/ {
+			if (fn ~ /^e32_/ || (fn ~ /^e16_/ && $1 ~ /\.b$/))
+				print fn ": " $0
+		}' "$OUT/autoinc$o.s")
+	if [ -z "$bad" ]; then
+		pass "$o: no narrowed compare through a post-increment"
+	else
+		fail "$o: narrowed compare through a post-increment (see $OUT/autoinc$o.s)"
+		echo "$bad" | sed 's/^/        /'
+	fi
+done
+
+echo "== 4. no PR 126121 pattern (check-bset-mem.py)"
 "$CC" $CFLAGS -O2 -c -o "$OUT/byteclr-O2.o" "$T/byteclr.c"
 if python3 tools/check-bset-mem.py --objdump "$OBJDUMP" "$OUT/byteclr-O2.o" > "$OUT/bset-byteclr.txt" 2>&1; then
 	pass "byteclr.o at -O2"
@@ -109,7 +135,7 @@ else
 	fail "the runtime libraries (see $OUT/bset-runtime.txt)"
 fi
 
-echo "== 4. the cases run"
+echo "== 5. the cases run"
 if [ -z "$QEMU" ]; then
 	echo "  skip  no qemu-m68k on this host"
 else
@@ -119,7 +145,7 @@ else
 		d="$OUT/run$tag"
 		mkdir -p "$d"
 		objs=("$OUT/crt0.o")
-		for c in rt byteclr byteclr_check fmo fmo_check; do
+		for c in rt byteclr byteclr_check fmo fmo_check autoinc autoinc_check; do
 			"$CC" $CFLAGS $flags -c -o "$d/$c.o" "$T/$c.c"
 			objs+=("$d/$c.o")
 		done

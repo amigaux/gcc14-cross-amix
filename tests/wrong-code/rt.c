@@ -74,6 +74,7 @@ main (void)
 {
   run ("byteclr", byteclr_check);
   run ("fmo", fmo_check);
+  run ("autoinc", autoinc_check);
   put (failures ? "FAILED\n" : "all cases passed\n");
   return failures != 0;
 }

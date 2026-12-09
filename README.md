@@ -353,6 +353,19 @@ fixes the case for code built with `-ffold-mem-offsets`. GCC itself has no
 fix yet. Details in [`docs/TOOLCHAIN.md`](docs/TOOLCHAIN.md), "fold-mem-offsets
 is off".
 
+## A narrowed compare keeps its post-increment
+
+GCC 14.2.0's combine pass narrows an unsigned compare of a memory word with
+a constant such as `0x00200000` to a compare of its high part, and did so
+when the address was already a post-increment: `lo[i] < 0x00200000` in a
+loop became `cmp.w #31,(%a0)+`, which steps two bytes per element. It hits
+`-O1`, `-O2` and `-Os` code, and 16-bit and 64-bit elements too.
+`toolchain/patches/gcc-0004-narrow-compare-autoinc-mem.patch` adds the
+`mode_dependent_address_p` check every other memory narrowing in combine
+has; GCC itself has no fix yet. Details in
+[`docs/TOOLCHAIN.md`](docs/TOOLCHAIN.md), "A narrowed compare keeps its
+post-increment".
+
 ## Licence
 
 **MIT** — see [`LICENSE`](LICENSE).
