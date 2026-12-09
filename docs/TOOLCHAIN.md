@@ -1629,3 +1629,52 @@ code, `check-bset-mem.py` on `byteclr`, and every run), with the PR 126121
 patches alone 19 (all of them fold-mem-offsets), and with both none. On
 this branch these cases stand in for `tests/kernel-codegen/`, which belongs
 to the GCC 16 comparison on `next`.
+
+## A narrowed compare keeps its post-increment
+
+**The fault.** combine's `simplify_compare_const` narrows an unsigned
+compare of a memory word with a constant whose low bits are all ones or all
+zeros to a compare of the high part alone (the block "Narrow non-symmetric
+comparison of memory and constant", new in GCC 14). It checks that the
+operand is memory and not volatile, but not `mode_dependent_address_p`,
+which every other memory narrowing in combine checks. auto_inc_dec runs
+before combine, so the address can already be a post-increment, and the
+narrowed access then steps by the narrow size:
+
+```c
+for (i = 0; i < n; i++)
+	if (lo[i] < 0x00200000 || hi[i] > 0x08000000)   /* cmp.w #31,(%a0)+ */
+		heap = 0;
+```
+
+The loop walks half elements and reads the low half of `lo[0]` as `lo[1]`.
+The same happens to `> 0x00ffffff` (`tst.b`), to masks such as
+`(x & 0xffff0000) == 0` (`tst.w`), to 16-bit elements (`cmp.b`) and to
+64-bit ones (`tst.l` with a four-byte step), at `-O1`, `-O2` and `-Os`;
+`-fno-auto-inc-dec` and `-O0` never had it. GCC 16.2.0 has the same block
+unchanged, and the GCC 16 build here (`toolchain/build-gcc16.sh`) does not
+carry the patch yet; no GCC bug covers it (PR 66087, in reload, is the
+same class).
+
+**The patch.** `toolchain/patches/gcc-0004-narrow-compare-autoinc-mem.patch`
+adds the one condition. It only refuses a narrowing, so the compare stays
+at full width: `move.l (%a0)+,%d0; cmp.l #2097152,%d0`.
+
+**What it changes.** Measured on 2026-12-09 against a prefix built from the
+same inputs without it. The runtime is the same code: `libgcc.a`,
+`libstdc++.a`, `libsupc++.a`, `libstdc++exp.a`, `libamixc99.a`,
+`libamixrt.so.1`, `amix_init*.o` and the `crt*.o` disassemble identically,
+and `libstdc++.so.6` has the same instructions and `.text`, its `.rodata`
+8 bytes longer for the build directory's name in assertion strings. 2352
+userland translation units from 24 packages' build trees (X11R6.3,
+Motif, coreutils and CDE among them), compiled at `-O2
+-m68020-60 -mno-strict-align` by both compilers, gave 2352 identical
+objects. Their 145 byte and word compares through `(%aN)+` are therefore
+all genuine byte and word data, not narrowings.
+
+**The test.** `tools/test-wrong-code.sh` compiles `tests/wrong-code/autoinc.c`
+at `-O1`, `-O2`, `-O3` and `-Os` and fails on a compare narrower than its
+element through `(%aN)+`, and runs it with the other cases on a 68030, a
+68040 and a 68060 in qemu-m68k against results read through volatile
+accesses, which combine never narrows. Without the patch it reports 15
+failures (three levels' code and every run but `-O3`'s); with it none.

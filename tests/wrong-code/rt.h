@@ -17,4 +17,5 @@ void check (int ok, const char *what, int line);
 
 int byteclr_check (void);
 int fmo_check (void);
+int autoinc_check (void);
 #endif

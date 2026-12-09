@@ -48,6 +48,12 @@ produces a **working binary that behaves wrongly** rather than a build error:
   turns it back on. `tools/test-wrong-code.sh` runs that case and the PR
   126121 ones under qemu-m68k; run it after any change to the specs or the
   GCC patches.
+- **A narrowed compare must not keep a post-increment.** GCC 14.2.0's
+  combine narrowed `lo[i] < 0x00200000` in a loop to `cmp.w #31,(%a0)+`,
+  which steps two bytes per four-byte element, at `-O1`, `-O2` and `-Os`.
+  `gcc-0004-narrow-compare-autoinc-mem.patch` adds the
+  `mode_dependent_address_p` check; `tests/wrong-code/autoinc.c` (in
+  `tools/test-wrong-code.sh`) checks its code and runs it.
 - **`export MAKEINFO=true`**, or binutils dies in `doc/bfd.info` minutes in.
 - **The C++ linkage wrappers are generated, never committed.** AMIX's C headers
   predate C++ and declare no linkage, so a C++ file including `<stdio.h>` gets a
